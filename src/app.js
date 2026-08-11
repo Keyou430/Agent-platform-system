@@ -1108,6 +1108,7 @@ const state = {
     ),
   ),
   cockpitExpandedKpi: null,
+  cockpitEditMode: false,
   cockpitFavorites: JSON.parse(_loadScoped(cockpitFavoritesKey, "[]")),
   cockpitEntries: JSON.parse(_loadScoped(cockpitEntriesKey, "[]")),
   pendingDeletes: getInitialPendingDeletes(),
@@ -1345,7 +1346,6 @@ const state = {
   selectedAsset: null,
   knowledge: [],
   knowledgeImports: [],
-  knowledgeSubTab: "qa",
   chatSessions: getInitialChatSessions(),
   isStreaming: false,
   activeAbortController: null,
@@ -2564,7 +2564,7 @@ function syncSidebarActive(view) {
     if (btn.dataset.viewLink !== undefined)
       btn.classList.toggle("active", btn.dataset.viewLink === view)
   })
-  syncSubLinkActive("kbSubLink", state.knowledgeSubTab)
+  syncSubLinkActive("kbSubLink", state.ai.subMenu)
   syncSubLinkActive("adminSub", _adminSubTab)
 }
 
@@ -2608,7 +2608,8 @@ function bindSidebarHandlers() {
     button.addEventListener("click", () => {
       button.title = button.textContent.trim()
       if (button.dataset.kbSubLink) {
-        switchKnowledgeSubTab(button.dataset.kbSubLink)
+        openTab("knowledge")
+        switchAiSubMenu(button.dataset.kbSubLink)
         return
       }
       if (button.dataset.adminSub) {
@@ -2844,6 +2845,12 @@ var COCKPIT_PRESET_ENTRIES = [
   { title: "员工档案", desc: "个人信息与档案查询", tone: "app-blue" },
   { title: "安全培训", desc: "安全生产教育课程", tone: "app-green" },
 ]
+
+// Seed cockpit entries with presets on first load
+if (state.cockpitEntries.length === 0) {
+  state.cockpitEntries = COCKPIT_PRESET_ENTRIES.map((e) => Object.assign({}, e))
+  _saveScoped(cockpitEntriesKey, JSON.stringify(state.cockpitEntries))
+}
 
 function renderCockpitKPI() {
   var grid = $("#cockpitKpiGrid")
@@ -3125,66 +3132,317 @@ function renderCockpitDocs() {
   })
 }
 
+// ── Read current cockpit shortcut grid order ─────────────────────
+function _readCockpitShortcutOrder() {
+  if (!_cockpitShortcutGrid) return null
+  var nodes = _cockpitShortcutGrid.engine.nodes.slice().sort((a, b) => {
+    if (a.y !== b.y) return a.y - b.y
+    return a.x - b.x
+  })
+  var order = []
+  nodes.forEach((n) => {
+    var card =
+      n.el && n.el.querySelector && n.el.querySelector("[data-entry-index]")
+    if (card) order.push(parseInt(card.dataset.entryIndex))
+  })
+  return order.length > 0 ? order : null
+}
+
+// ── Save cockpit shortcut order (debounced) ─────────────────────
+function _scheduleCockpitShortcutOrderSave() {
+  clearTimeout(_cockpitSaveShortcutOrderTimer)
+  _cockpitSaveShortcutOrderTimer = setTimeout(
+    _commitCockpitShortcutOrderSave,
+    100,
+  )
+}
+
+function _commitCockpitShortcutOrderSave() {
+  if (!_cockpitShortcutGrid) return
+  var order = _readCockpitShortcutOrder()
+  if (!order) return
+  // Rebuild entries array in new order
+  var reordered = order.map((i) => state.cockpitEntries[i]).filter(Boolean)
+  // Check if order actually changed
+  if (
+    reordered.length === state.cockpitEntries.length &&
+    reordered.every((e, i) => e.title === state.cockpitEntries[i].title)
+  )
+    return
+  state.cockpitEntries = reordered
+  _saveScoped(cockpitEntriesKey, JSON.stringify(state.cockpitEntries))
+}
+
 function renderCockpitShortcuts() {
   var grid = $("#cockpitShortcutGrid")
   if (!grid) return
-  var all = COCKPIT_PRESET_ENTRIES.concat(state.cockpitEntries)
-  grid.innerHTML = all
-    .map((entry, idx) => {
-      var isCustom = idx >= COCKPIT_PRESET_ENTRIES.length
-      var customIdx = idx - COCKPIT_PRESET_ENTRIES.length
-      return (
-        '<button class="cockpit-shortcut-item" ' +
-        (isCustom ? "" : 'data-cockpit-entry-open="' + idx + '"') +
-        ">" +
-        '<span class="app-icon ' +
-        (entry.tone || "app-blue") +
-        '">' +
-        escapeHTML(entry.title.slice(0, 1)) +
-        "</span>" +
-        "<span><strong>" +
-        escapeHTML(entry.title) +
-        "</strong><small>" +
-        escapeHTML(entry.desc || "") +
-        "</small></span>" +
-        (isCustom
-          ? '<button class="cockpit-entry-remove" data-cockpit-entry-remove="' +
-            customIdx +
-            '">×</button>'
-          : "") +
-        "</button>"
-      )
+
+  // Show/hide restore button
+  var resetBtn = $("#cockpitResetEntries")
+  if (resetBtn)
+    resetBtn.style.display =
+      state.cockpitEntries.length !== COCKPIT_PRESET_ENTRIES.length
+        ? ""
+        : "none"
+
+  var entries = state.cockpitEntries
+  if (entries.length === 0) {
+    grid.innerHTML =
+      '<div class="empty-state"><div class="empty-illustration"></div><strong>暂无常用功能</strong><p>点击「编辑」按钮开始管理入口</p></div>'
+    if (_cockpitShortcutGrid) {
+      try {
+        _cockpitShortcutGrid.destroy(false)
+      } catch (e) {}
+      _cockpitShortcutGrid = null
+    }
+    return
+  }
+
+  grid.innerHTML = '<div class="grid-stack"></div>'
+  var gsEl = grid.querySelector(".grid-stack")
+  if (_cockpitShortcutGrid) {
+    try {
+      _cockpitShortcutGrid.destroy(false)
+    } catch (e) {}
+  }
+
+  var MARGIN = 8
+
+  // Measure column width for card width (w:2 => ~150-180px)
+  var gsW = gsEl.clientWidth
+  var colW = Math.floor((gsW - 11 * MARGIN) / 12)
+  if (colW < 60) colW = 60
+  var cardW = colW * 2 + MARGIN
+
+  var isEditing = state.cockpitEditMode
+  // Update edit toggle button text
+  var editToggle = $("#cockpitEditToggle")
+  if (editToggle) {
+    editToggle.textContent = isEditing ? "完成" : "编辑"
+    if (isEditing) editToggle.classList.add("active")
+    else editToggle.classList.remove("active")
+  }
+  // Toggle edit-mode class on grid for visual feedback
+  if (isEditing) grid.classList.add("cockpit-edit-mode")
+  else grid.classList.remove("cockpit-edit-mode")
+
+  // ── Measure card heights first ──
+  var measureWrap = document.createElement("div")
+  measureWrap.style.cssText =
+    "position:absolute;visibility:hidden;top:-9999px;left:0;"
+  measureWrap.style.width = cardW + "px"
+  document.body.appendChild(measureWrap)
+
+  var cardSpecs = entries.map((entry, idx) => {
+    var removeBtn = isEditing
+      ? '<span class="cockpit-entry-remove" data-entry-remove="' +
+        idx +
+        '">&times;</span>'
+      : ""
+    var cardHTML =
+      '<div class="cockpit-shortcut-item" data-entry-index="' +
+      idx +
+      '" role="button" tabindex="0">' +
+      '<span class="app-icon ' +
+      (entry.tone || "app-blue") +
+      '">' +
+      escapeHTML(entry.title.slice(0, 1)) +
+      "</span>" +
+      "<span><strong>" +
+      escapeHTML(entry.title) +
+      "</strong><small>" +
+      escapeHTML(entry.desc || "") +
+      "</small></span>" +
+      removeBtn +
+      "</div>"
+    measureWrap.innerHTML = cardHTML
+    var naturalH = measureWrap.firstElementChild.offsetHeight
+    return { cardHTML: cardHTML, h: Math.max(58, naturalH + 8) }
+  })
+  document.body.removeChild(measureWrap)
+
+  var maxH = cardSpecs.reduce((m, s) => Math.max(m, s.h), 58)
+
+  // maxRow prevents dragging cards beyond occupied rows
+  // 12 cols, w:2 → 6 cards/row; +1 placeholder; rows are maxH units tall
+  var cardsPerRow = 6
+  var totalWidgets = entries.length + 1
+  var maxRow = Math.ceil(totalWidgets / cardsPerRow) * maxH
+
+  // ── Init GridStack ──
+  _cockpitShortcutGrid = window.GridStack.init(
+    {
+      column: 12,
+      cellHeight: 1,
+      margin: MARGIN,
+      float: false,
+      animate: true,
+      disableResize: true,
+      swap: true,
+      maxRow: maxRow,
+    },
+    gsEl,
+  )
+
+  _cockpitShortcutGrid.on("change", _scheduleCockpitShortcutOrderSave)
+
+  // Use max height so GridStack swap works
+  var maxH = cardSpecs.reduce((m, s) => Math.max(m, s.h), 58)
+
+  // Batch add widgets
+  _cockpitShortcutGrid.batchUpdate()
+  cardSpecs.forEach((spec) => {
+    var gsItem = document.createElement("div")
+    gsItem.className = "grid-stack-item"
+    var gsContent = document.createElement("div")
+    gsContent.className = "grid-stack-item-content"
+    gsContent.innerHTML = spec.cardHTML
+    gsItem.appendChild(gsContent)
+    _cockpitShortcutGrid.makeWidget(gsItem, {
+      w: 2,
+      h: maxH,
+      autoPosition: true,
     })
-    .join("")
-  // bind preset entry clicks
-  grid.querySelectorAll("[data-cockpit-entry-open]").forEach((btn) => {
-    btn.onclick = () => {
-      var idx = parseInt(btn.dataset.cockpitEntryOpen)
-      if (idx >= COCKPIT_PRESET_ENTRIES.length) return
-      var entry = COCKPIT_PRESET_ENTRIES[idx]
-      openCockpitEntry(entry)
-    }
   })
-  // bind custom entry clicks
-  grid.querySelectorAll(".cockpit-shortcut-item").forEach((btn, i) => {
-    if (i < COCKPIT_PRESET_ENTRIES.length) return // preset already handled
-    btn.onclick = (e) => {
+
+  // Placeholder add card (not draggable)
+  var phItem = document.createElement("div")
+  phItem.className = "grid-stack-item"
+  var phContent = document.createElement("div")
+  phContent.className = "grid-stack-item-content"
+  phContent.innerHTML =
+    '<div class="cockpit-placeholder-card" id="cockpitAddPlaceholder"><span class="app-icon">+</span>添加入口</div>'
+  phItem.appendChild(phContent)
+  _cockpitShortcutGrid.makeWidget(phItem, {
+    w: 2,
+    h: maxH,
+    autoPosition: true,
+    locked: true,
+  })
+  _cockpitShortcutGrid.batchUpdate(false)
+
+  // Click: depends on edit mode
+  $$("#cockpitShortcutGrid .cockpit-shortcut-item").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
       if (e.target.closest(".cockpit-entry-remove")) return
-      var customIdx = i - COCKPIT_PRESET_ENTRIES.length
-      var entry = state.cockpitEntries[customIdx]
-      if (entry) openCockpitEntry(entry)
-    }
+      var idx = parseInt(btn.dataset.entryIndex)
+      var entry = state.cockpitEntries[idx]
+      if (!entry) return
+      if (isEditing) {
+        showCockpitEntryModal(entry, idx)
+      } else {
+        openCockpitEntry(entry)
+      }
+    })
   })
-  // bind remove buttons
-  grid.querySelectorAll("[data-cockpit-entry-remove]").forEach((btn) => {
-    btn.onclick = (e) => {
+
+  // Click: placeholder card → open add modal (always works)
+  var ph = $("#cockpitAddPlaceholder")
+  if (ph) {
+    ph.onclick = () => {
+      showCockpitEntryModal()
+    }
+  }
+
+  // Click: remove button (only present in edit mode)
+  $$("#cockpitShortcutGrid [data-entry-remove]").forEach((rmBtn) => {
+    rmBtn.addEventListener("click", (e) => {
       e.stopPropagation()
-      var customIdx = parseInt(btn.dataset.cockpitEntryRemove)
-      state.cockpitEntries.splice(customIdx, 1)
+      e.preventDefault()
+      var idx = parseInt(rmBtn.dataset.entryRemove)
+      var entry = state.cockpitEntries[idx]
+      if (!entry) return
+      state.cockpitEntries.splice(idx, 1)
       _saveScoped(cockpitEntriesKey, JSON.stringify(state.cockpitEntries))
       renderCockpitShortcuts()
-    }
+      showToast("已移除「" + entry.title + "」")
+    })
   })
+}
+
+// ── Modal for adding/editing an entry ─────────────────────────────
+function showCockpitEntryModal(editEntry, editIdx) {
+  var existing = document.querySelector(".cockpit-entry-modal-overlay")
+  if (existing) existing.remove()
+
+  var isEdit = editEntry !== undefined && editEntry !== null
+  var overlay = document.createElement("div")
+  overlay.className = "cockpit-entry-modal-overlay"
+  overlay.innerHTML =
+    '<div class="cockpit-entry-modal">' +
+    "<h3>" +
+    (isEdit ? "编辑入口" : "添加入口") +
+    "</h3>" +
+    '<div class="form-row"><label>入口名称</label><input id="modalEntryTitle" placeholder="必填" autofocus /></div>' +
+    '<div class="form-row"><label>链接地址</label><input id="modalEntryUrl" placeholder="可选" /></div>' +
+    '<div class="form-row"><label>简短描述</label><input id="modalEntryDesc" placeholder="可选" /></div>' +
+    '<div class="form-actions">' +
+    '<button class="btn" id="modalEntryCancel">取消</button>' +
+    '<button class="btn primary" id="modalEntrySubmit">保存</button>' +
+    "</div></div>"
+  document.body.appendChild(overlay)
+
+  var titleEl = $("#modalEntryTitle")
+  var urlEl = $("#modalEntryUrl")
+  var descEl = $("#modalEntryDesc")
+
+  // Pre-fill for edit
+  if (isEdit) {
+    if (titleEl) titleEl.value = editEntry.title || ""
+    if (urlEl) urlEl.value = editEntry.url || ""
+    if (descEl) descEl.value = editEntry.desc || ""
+  }
+
+  if (titleEl)
+    setTimeout(() => {
+      titleEl.focus()
+    }, 50)
+
+  var close = () => {
+    overlay.remove()
+  }
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close()
+  })
+  var cancelBtn = $("#modalEntryCancel")
+  if (cancelBtn) cancelBtn.onclick = close
+
+  var submitBtn = $("#modalEntrySubmit")
+  if (submitBtn)
+    submitBtn.onclick = () => {
+      var title = titleEl ? titleEl.value.trim() : ""
+      if (!title) {
+        showToast("请输入入口名称")
+        return
+      }
+      var tones = [
+        "app-blue",
+        "app-purple",
+        "app-orange",
+        "app-green",
+        "app-cyan",
+        "app-red",
+      ]
+      var entryData = {
+        title: title,
+        desc: descEl ? descEl.value.trim() : "",
+        tone: isEdit
+          ? editEntry.tone || tones[Math.floor(Math.random() * tones.length)]
+          : tones[Math.floor(Math.random() * tones.length)],
+        url: urlEl ? urlEl.value.trim() : "",
+      }
+      if (isEdit) {
+        state.cockpitEntries[editIdx] = entryData
+      } else {
+        state.cockpitEntries.push(entryData)
+      }
+      _saveScoped(cockpitEntriesKey, JSON.stringify(state.cockpitEntries))
+      close()
+      renderCockpitShortcuts()
+      showToast(
+        isEdit ? "入口「" + title + "」已更新" : "入口「" + title + "」已添加",
+      )
+    }
 }
 
 function openCockpitEntry(entry) {
@@ -3308,54 +3566,24 @@ function bindCockpitEvents() {
       renderTasks()
     })
   })
-  // add entry button
-  var addEntryBtn = $("#cockpitAddEntry")
-  if (addEntryBtn) {
-    addEntryBtn.onclick = () => {
-      var form = $("#cockpitEntryForm")
-      if (form) form.hidden = false
-    }
-  }
-  var cancelEntryBtn = $("#cockpitEntryCancel")
-  if (cancelEntryBtn) {
-    cancelEntryBtn.onclick = () => {
-      var form = $("#cockpitEntryForm")
-      if (form) form.hidden = true
-    }
-  }
-  var submitEntryBtn = $("#cockpitEntrySubmit")
-  if (submitEntryBtn) {
-    submitEntryBtn.onclick = () => {
-      var titleEl = $("#cockpitEntryTitle")
-      var urlEl = $("#cockpitEntryUrl")
-      var descEl = $("#cockpitEntryDesc")
-      var title = titleEl ? titleEl.value.trim() : ""
-      if (!title) {
-        showToast("请输入入口名称")
-        return
-      }
-      var tones = [
-        "app-blue",
-        "app-purple",
-        "app-orange",
-        "app-green",
-        "app-cyan",
-        "app-red",
-      ]
-      state.cockpitEntries.push({
-        title: title,
-        desc: descEl ? descEl.value.trim() : "",
-        tone: tones[Math.floor(Math.random() * tones.length)],
-        url: urlEl ? urlEl.value.trim() : "",
-      })
-      _saveScoped(cockpitEntriesKey, JSON.stringify(state.cockpitEntries))
-      if (titleEl) titleEl.value = ""
-      if (urlEl) urlEl.value = ""
-      if (descEl) descEl.value = ""
-      var form = $("#cockpitEntryForm")
-      if (form) form.hidden = true
+  // edit toggle button
+  var editToggleBtn = $("#cockpitEditToggle")
+  if (editToggleBtn) {
+    editToggleBtn.onclick = () => {
+      state.cockpitEditMode = !state.cockpitEditMode
       renderCockpitShortcuts()
-      showToast("入口「" + title + "」已添加")
+    }
+  }
+  // restore defaults button
+  var resetEntriesBtn = $("#cockpitResetEntries")
+  if (resetEntriesBtn) {
+    resetEntriesBtn.onclick = () => {
+      state.cockpitEntries = COCKPIT_PRESET_ENTRIES.map((e) =>
+        Object.assign({}, e),
+      )
+      _saveScoped(cockpitEntriesKey, JSON.stringify(state.cockpitEntries))
+      renderCockpitShortcuts()
+      showToast("已恢复默认入口")
     }
   }
 }
@@ -4170,6 +4398,8 @@ const CATEGORY_COLORS = {
   "财资后勤 & 支撑类": "#7c3aed",
 }
 var _systemGrid = null
+var _cockpitShortcutGrid = null
+var _cockpitSaveShortcutOrderTimer = null
 var _activeSystemCategory =
   (state.portalPreferences && state.portalPreferences.system_active_category) ||
   "办公行政类"
@@ -5323,37 +5553,36 @@ function renderKnowledgeImports() {
     : `<div class="import-record"><div><strong>暂无导入记录</strong><span>文件提交到 FastGPT 后会显示在这里。</span></div><span></span></div>`
 }
 
-function renderKnowledgeSubTabs() {
-  $$(".knowledge-panel").forEach((panel) => {
-    panel.classList.toggle(
-      "active",
-      panel.id === `kb-panel-${state.knowledgeSubTab}`,
-    )
-  })
+function switchAiSubMenu(sub) {
+  var valid = ["all", "kb", "methods", "skills", "trash", "sessions"]
+  if (valid.indexOf(sub) === -1) sub = "all"
+  state.ai.subMenu = sub
+  state.ai.leftSearch = ""
+  saveAiPanelPrefs()
+  var searchInput = $("#aiLeftSearchInput")
+  if (searchInput) searchInput.value = ""
+  syncSubLinkActive("kbSubLink", sub)
+  renderAiLeftBrowser()
+  // renderChatSessions called from renderAiSessionsView when sessions is active
+  renderChatSessions()
 }
 
-function switchKnowledgeSubTab(tab) {
-  state.knowledgeSubTab = tab
-  renderKnowledgeSubTabs()
-  syncSubLinkActive("kbSubLink", tab)
-  if (tab === "library") {
-    renderKnowledge()
-    renderKnowledgeDatasetOptions()
-    renderKnowledgeImports()
-  } else if (tab === "qa") {
-    renderChatSessions()
-    renderChatTranscript()
-    updateChatSendButton()
-  }
-}
-
-function renderChatSessions() {
+function renderChatSessions(query) {
   const container = $("#chatSessionsList")
   if (!container) return
-  const sessions = state.chatSessions.sessions
+  var sessions = state.chatSessions.sessions
+  if (query) {
+    var q = query.trim().toLowerCase()
+    sessions = sessions.filter((s) => {
+      return (s.title || "").toLowerCase().indexOf(q) !== -1
+    })
+  }
   const activeId = state.chatSessions.activeSessionId
   if (!sessions.length) {
-    container.innerHTML = `<div class="chat-sessions-empty">暂无会话，<br />点击"新建"开始对话</div>`
+    container.innerHTML =
+      `<div class="chat-sessions-empty">` +
+      (query ? "未找到匹配的会话" : '暂无会话，<br />点击"新建"开始对话') +
+      `</div>`
     return
   }
   container.innerHTML = sessions
@@ -6903,7 +7132,7 @@ $("#chatInput").addEventListener("input", () => {
   updateChatSendButton()
   autoResizeChatInput()
 })
-$("#newChatSession").addEventListener("click", () => createChatSession())
+$("#newChatSession")?.addEventListener("click", () => createChatSession())
 
 // ── Admin panel bindings ──────────────────────────────────
 $("#adminAddUserBtn")?.addEventListener("click", openAdminUserModal)
@@ -7187,10 +7416,18 @@ function getInitialAiContext() {
 function getInitialAiPanelPrefs() {
   try {
     return JSON.parse(
-      _loadScoped(aiPanelKey, '{"sessionCollapsed":false,"leftWidth":280}'),
+      _loadScoped(
+        aiPanelKey,
+        '{"sessionCollapsed":false,"leftWidth":280,"subMenu":"all","leftSearch":""}',
+      ),
     )
   } catch (_) {
-    return { sessionCollapsed: false, leftWidth: 280 }
+    return {
+      sessionCollapsed: false,
+      leftWidth: 280,
+      subMenu: "all",
+      leftSearch: "",
+    }
   }
 }
 
@@ -7234,6 +7471,8 @@ function saveAiPanelPrefs() {
     JSON.stringify({
       sessionCollapsed: state.ai.sessionCollapsed,
       leftWidth: state.ai.leftWidth,
+      subMenu: state.ai.subMenu,
+      leftSearch: state.ai.leftSearch,
     }),
   )
 }
@@ -7251,9 +7490,8 @@ state.ai = {
   templates: getInitialAiTemplates(),
   trash: getInitialAiTrash(),
   links: getInitialAiLinks(),
-  leftTab: "all",
-  quickEntry: null,
-  manageOpen: false,
+  subMenu: getInitialAiPanelPrefs().subMenu || "all",
+  leftSearch: getInitialAiPanelPrefs().leftSearch || "",
   sessionCollapsed: getInitialAiPanelPrefs().sessionCollapsed,
   leftWidth: getInitialAiPanelPrefs().leftWidth || 280,
   pickKbMode: false,
@@ -7264,36 +7502,25 @@ purgeExpiredTrash()
 // ── AI workbench: main render ─────────────────────────────────
 function renderAiWorkbench() {
   var left = $("#aiLeft")
-  var sessionPanel = $("#sessionPanel")
-  if (!left || !sessionPanel) return
+  if (!left) return
 
   // Left panel width
   left.style.width = state.ai.leftWidth + "px"
   left.style.flexBasis = state.ai.leftWidth + "px"
 
-  // Session panel collapsed state
-  sessionPanel.classList.toggle("collapsed", !!state.ai.sessionCollapsed)
-  var chevron = sessionPanel.querySelector(".session-chevron")
-  if (chevron) {
-    chevron.style.transform = state.ai.sessionCollapsed ? "rotate(180deg)" : ""
-  }
+  // Sync sidebar sub-link highlight
+  syncSubLinkActive("kbSubLink", state.ai.subMenu)
 
-  // Highlight left panel state
-  $$("#aiTabs button").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.aiTab === state.ai.leftTab)
-  })
-  $$("#aiQuickEntries button").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.aiEntry === state.ai.quickEntry)
-  })
-  var manageLink = $("#aiManageLink")
-  if (manageLink) manageLink.classList.toggle("active", state.ai.manageOpen)
+  // Restore search input value
+  var searchInput = $("#aiLeftSearchInput")
+  if (searchInput) searchInput.value = state.ai.leftSearch || ""
 
   renderAiLeftBrowser()
+  // renderChatSessions is called from renderAiSessionsView when sessions sub-menu is active
   renderChatSessions()
   renderChatTranscript()
   updateChatSendButton()
   renderContextChips()
-  updateSessionContextCount()
 
   // Empty mode: input centered when no messages in active session
   var session = getActiveSession()
@@ -7309,21 +7536,32 @@ function renderAiWorkbench() {
 function renderAiLeftBrowser() {
   var container = $("#aiLeftBottom")
   if (!container) return
-
-  if (state.ai.manageOpen) {
-    renderAiManageGrid(container)
-    return
+  var q = (state.ai.leftSearch || "").trim().toLowerCase()
+  switch (state.ai.subMenu) {
+    case "kb":
+      renderAiKbView(container, q)
+      break
+    case "methods":
+      renderAiMethodsView(container, q)
+      break
+    case "skills":
+      renderAiSkillsView(container, q)
+      break
+    case "trash":
+      renderAiTrashView(container, q)
+      break
+    case "sessions":
+      renderAiSessionsView(container, q)
+      break
+    default:
+      renderAiTabList(container, "all", q)
   }
-  if (state.ai.quickEntry) {
-    renderAiQuickList(container, state.ai.quickEntry)
-    return
-  }
-  renderAiTabList(container)
 }
 
-function renderAiTabList(container) {
+function renderAiTabList(container, tab, query) {
+  if (!tab) tab = "all"
+  if (!query) query = ""
   var items = []
-  var tab = state.ai.leftTab
 
   if (tab === "all") {
     items = state.knowledge.filter((kb) => kb.enabled !== false)
@@ -7358,53 +7596,345 @@ function renderAiTabList(container) {
     )
   }
 
-  if (!items.length) {
+  // Filter by query
+  if (query) {
+    items = items.filter((item) => {
+      var name = (
+        item.display_name ||
+        item.title ||
+        item.resource_id ||
+        ""
+      ).toLowerCase()
+      var meta = (
+        item.link_url ||
+        item.fastgpt_dataset_id ||
+        item.resource_id ||
+        ""
+      ).toLowerCase()
+      return name.indexOf(query) !== -1 || meta.indexOf(query) !== -1
+    })
+  }
+
+  // Favorites section for "all" tab (only kb/link kinds)
+  var favItems = []
+  if (tab === "all") {
+    favItems = state.ai.favorites.filter(
+      (f) => f.kind === "kb" || f.kind === "link",
+    )
+    if (query) {
+      favItems = favItems.filter((f) => {
+        var n = (f.name || "").toLowerCase()
+        return n.indexOf(query) !== -1
+      })
+    }
+  }
+
+  if (!favItems.length && !items.length) {
     container.innerHTML =
-      '<div style="text-align:center;padding:30px 10px;color:var(--muted);font-size:12px">暂无资料<br /><small>点击「管理」添加知识库映射</small></div>'
+      '<div style="text-align:center;padding:30px 10px;color:var(--muted);font-size:12px">' +
+      (query ? "未找到匹配的资料" : "暂无资料") +
+      "</div>"
     return
   }
 
   var html = ""
-  items.forEach((item) => {
-    var isStarred = state.ai.favorites.some(
-      (f) => f.id === item.id && f.kind === "kb",
-    )
-    var name = item.display_name || item.title || item.resource_id || "未命名"
-    var typeLabel = item.resource_type || "dataset"
-    var typeClass =
-      typeLabel === "link" ? "link" : typeLabel === "file" ? "file" : "dataset"
-    var typeIcon =
-      typeLabel === "link" ? "🔗" : typeLabel === "file" ? "📄" : "📚"
-    var metaText =
-      typeLabel === "link"
-        ? item.link_url || item.resource_id || ""
-        : item.fastgpt_dataset_id || item.resource_id || ""
 
+  // Render favorites section
+  if (favItems.length) {
+    html += '<div class="ai-sub-section-title">常用</div>'
+    favItems.forEach((fav) => {
+      html +=
+        '<div class="ai-item" draggable="true" data-drag-kind="' +
+        escapeHTML(fav.kind) +
+        '" data-drag-id="' +
+        escapeHTML(fav.id || "") +
+        '" data-drag-name="' +
+        escapeHTML(fav.name) +
+        '" data-drag-type="' +
+        escapeHTML(fav.type || "") +
+        '">'
+      html += '<div class="item-icon dataset">⭐</div>'
+      html +=
+        '<div class="item-info"><strong>' +
+        escapeHTML(fav.name) +
+        '</strong><span class="item-meta">' +
+        escapeHTML(fav.kind) +
+        "</span></div>"
+      html +=
+        '<button class="item-star starred" data-ai-unstar="' +
+        escapeHTML(fav.id) +
+        '" title="取消收藏">★</button>'
+      html += "</div>"
+    })
+  }
+
+  // Render all items
+  if (items.length) {
+    if (favItems.length) html += '<div class="ai-sub-section-title">全部</div>'
+    items.forEach((item) => {
+      var isStarred = state.ai.favorites.some(
+        (f) => f.id === item.id && f.kind === "kb",
+      )
+      var name = item.display_name || item.title || item.resource_id || "未命名"
+      var typeLabel = item.resource_type || "dataset"
+      var typeClass =
+        typeLabel === "link"
+          ? "link"
+          : typeLabel === "file"
+            ? "file"
+            : "dataset"
+      var typeIcon =
+        typeLabel === "link" ? "🔗" : typeLabel === "file" ? "📄" : "📚"
+      var metaText =
+        typeLabel === "link"
+          ? item.link_url || item.resource_id || ""
+          : item.fastgpt_dataset_id || item.resource_id || ""
+
+      html +=
+        '<div class="ai-item" draggable="true" data-drag-kind="kb" data-drag-id="' +
+        escapeHTML(item.id) +
+        '" data-drag-name="' +
+        escapeHTML(name) +
+        '" data-drag-type="' +
+        escapeHTML(typeLabel) +
+        '">'
+      html += '<div class="item-icon ' + typeClass + '">' + typeIcon + "</div>"
+      html +=
+        '<div class="item-info"><strong>' +
+        escapeHTML(name) +
+        '</strong><span class="item-meta">' +
+        escapeHTML(metaText) +
+        "</span></div>"
+      html +=
+        '<button class="item-star' +
+        (isStarred ? " starred" : "") +
+        '" data-ai-star="' +
+        escapeHTML(item.id) +
+        '" title="收藏">★</button>'
+      html += "</div>"
+    })
+  }
+  container.innerHTML = html
+  initAiDrag(container)
+}
+
+// ── Knowledge base view (merged list + manage) ──────────────
+function renderAiKbView(container, query) {
+  var items = state.knowledge.filter(
+    (kb) => !state.ai.hiddenMappings || !state.ai.hiddenMappings.has(kb.id),
+  )
+  if (query) {
+    items = items.filter((item) => {
+      var n = (
+        item.display_name ||
+        item.title ||
+        item.resource_id ||
+        ""
+      ).toLowerCase()
+      var r = (item.fastgpt_dataset_id || item.resource_id || "").toLowerCase()
+      return n.indexOf(query) !== -1 || r.indexOf(query) !== -1
+    })
+  }
+  if (!items.length) {
+    container.innerHTML =
+      '<div style="text-align:center;padding:20px 10px;color:var(--muted);font-size:12px">' +
+      (query ? "未找到匹配的知识库" : "暂无知识库映射") +
+      "</div>"
+    return
+  }
+  var html = '<div class="ai-manage-grid">'
+  items.forEach((item) => {
+    var title = item.display_name || item.title || item.resource_id || "未命名"
+    var rid = item.fastgpt_dataset_id || item.resource_id || ""
+    html += '<article class="kb-card' + (item.enabled ? "" : " disabled") + '">'
     html +=
-      '<div class="ai-item" draggable="true" data-drag-kind="kb" data-drag-id="' +
-      escapeHTML(item.id) +
-      '" data-drag-name="' +
-      escapeHTML(name) +
-      '" data-drag-type="' +
-      escapeHTML(typeLabel) +
-      '">'
-    html += '<div class="item-icon ' + typeClass + '">' + typeIcon + "</div>"
+      '<div class="kb-top"><span class="kb-cover app-purple">' +
+      escapeHTML(title).slice(0, 1) +
+      "</span><span><h3>" +
+      escapeHTML(title) +
+      "</h3><p>" +
+      escapeHTML(item.resource_type || "dataset") +
+      "</p></span></div>"
     html +=
-      '<div class="item-info"><strong>' +
-      escapeHTML(name) +
-      '</strong><span class="item-meta">' +
-      escapeHTML(metaText) +
+      '<div class="kb-meta"><span>' +
+      escapeHTML(rid) +
+      "</span><span>" +
+      (item.enabled ? "启用" : "停用") +
       "</span></div>"
+    html += '<div class="kb-actions">'
     html +=
-      '<button class="item-star' +
-      (isStarred ? " starred" : "") +
-      '" data-ai-star="' +
+      '<button class="btn" data-knowledge-rename="' +
       escapeHTML(item.id) +
-      '" title="收藏">★</button>'
+      '">重命名</button>'
+    html +=
+      '<button class="btn" data-knowledge-default="' +
+      escapeHTML(item.id) +
+      '">设为默认</button>'
+    html +=
+      '<button class="btn" data-knowledge-toggle="' +
+      escapeHTML(item.id) +
+      '">' +
+      (item.enabled ? "停用" : "启用") +
+      "</button>"
+    html +=
+      '<button class="btn danger" data-knowledge-delete="' +
+      escapeHTML(item.id) +
+      '">删除</button>'
+    html += "</div></article>"
+  })
+  html += "</div>"
+  container.innerHTML = html
+  bindKnowledgeActions()
+}
+
+// ── Methods view (memory + templates) ─────────────────────────
+function renderAiMethodsView(container, query) {
+  var html = ""
+  // Memory section
+  var memories = state.ai.memoryCards
+  if (query) {
+    memories = memories.filter((c) => {
+      return (c.content || "").toLowerCase().indexOf(query) !== -1
+    })
+  }
+  html += '<div class="ai-sub-section-title">记忆库</div>'
+  if (!memories.length) {
+    html +=
+      '<div style="text-align:center;padding:16px 10px;color:var(--muted);font-size:12px">暂无记忆<br /><small>AI 会在对话中自动提取关键信息</small></div>'
+  } else {
+    memories.forEach((card) => {
+      html += '<div class="memory-card">'
+      html += '<div class="memory-text">' + escapeHTML(card.content) + "</div>"
+      html +=
+        '<div class="memory-meta"><span>' +
+        escapeHTML(card.createdAt || "") +
+        "</span><span>来自: " +
+        escapeHTML(card.source || "chat") +
+        "</span></div>"
+      html +=
+        '<button class="memory-delete" data-memory-delete="' +
+        escapeHTML(card.id) +
+        '" title="删除">×</button>'
+      html += "</div>"
+    })
+  }
+
+  // Templates section
+  var templates = state.ai.templates
+  if (query) {
+    templates = templates.filter((t) => {
+      return (
+        (t.name || "").toLowerCase().indexOf(query) !== -1 ||
+        (t.content || "").toLowerCase().indexOf(query) !== -1
+      )
+    })
+  }
+  html += '<div class="ai-sub-section-title">经验模板</div>'
+  html +=
+    '<button class="template-add-btn" id="aiAddTemplate">+ 新建模板</button>'
+  if (!templates.length) {
+    html +=
+      '<div style="text-align:center;padding:16px 10px;color:var(--muted);font-size:12px">暂无模板<br /><small>将常用 prompt 保存为模板</small></div>'
+  } else {
+    templates.forEach((tpl) => {
+      html +=
+        '<div class="template-card" data-template-id="' +
+        escapeHTML(tpl.id) +
+        '">'
+      html += '<div class="template-name">' + escapeHTML(tpl.name) + "</div>"
+      html +=
+        '<div class="template-preview">' + escapeHTML(tpl.content) + "</div>"
+      html += '<div class="template-actions">'
+      html +=
+        '<button data-template-delete="' +
+        escapeHTML(tpl.id) +
+        '">删除</button>'
+      html += "</div></div>"
+    })
+  }
+  container.innerHTML = html
+}
+
+// ── Skills view (placeholder) ──────────────────────────────────
+function renderAiSkillsView(container, query) {
+  container.innerHTML =
+    '<div style="text-align:center;padding:40px 10px;color:var(--muted);font-size:12px">技能库建设中<br /><small>技能库功能即将上线</small></div>'
+}
+
+// ── Trash view ─────────────────────────────────────────────────
+function renderAiTrashView(container, query) {
+  var items = state.ai.trash
+  if (query) {
+    items = items.filter((item) => {
+      var n = (item.name || item.title || "").toLowerCase()
+      return n.indexOf(query) !== -1
+    })
+  }
+  if (!items.length) {
+    container.innerHTML =
+      '<div style="text-align:center;padding:30px 10px;color:var(--muted);font-size:12px">' +
+      (query
+        ? "未找到匹配的回收项"
+        : "回收站为空<br /><small>删除的知识项和会话会保留 30 天</small>") +
+      "</div>"
+    return
+  }
+  var html = ""
+  items.forEach((item) => {
+    var daysLeft = Math.max(
+      0,
+      Math.ceil(
+        (item.deletedAt + 30 * 24 * 60 * 60 * 1000 - Date.now()) /
+          (24 * 60 * 60 * 1000),
+      ),
+    )
+    var isDraggable =
+      item.kind === "kb" || item.kind === "link" || item.kind === "file"
+    html +=
+      '<div class="trash-item' +
+      (isDraggable ? " ai-item" : "") +
+      '"' +
+      (isDraggable
+        ? ' draggable="true" data-drag-kind="' +
+          escapeHTML(item.kind) +
+          '" data-drag-id="' +
+          escapeHTML(item.id || "") +
+          '" data-drag-name="' +
+          escapeHTML(item.name || item.title || "未命名") +
+          '" data-drag-type="' +
+          escapeHTML(item.kind) +
+          '"'
+        : "") +
+      ">"
+    html +=
+      '<div class="trash-info"><strong>' +
+      escapeHTML(item.name || item.title || "未命名") +
+      "</strong>"
+    html +=
+      '<span class="trash-meta">' +
+      escapeHTML(item.kind) +
+      " · 剩余 " +
+      daysLeft +
+      " 天</span></div>"
+    html +=
+      '<button class="trash-restore" data-trash-restore="' +
+      escapeHTML(item.id) +
+      '">恢复</button>'
     html += "</div>"
   })
   container.innerHTML = html
-  initAiDrag(container)
+  var draggableItems = container.querySelectorAll(".ai-item")
+  if (draggableItems.length) initAiDrag(container)
+}
+
+// ── Sessions view in left panel ────────────────────────────────
+function renderAiSessionsView(container, query) {
+  var html = ""
+  html +=
+    '<button class="btn" id="newChatSession" style="margin-bottom:8px"><svg class="icon" style="width:14px;height:14px"><use href="#i-plus"/></svg>新建</button>'
+  html += '<div class="chat-sessions-list" id="chatSessionsList"></div>'
+  container.innerHTML = html
+  renderChatSessions(query)
 }
 
 function renderAiQuickList(container, kind) {
@@ -7832,14 +8362,7 @@ function bindAiChatScroll() {
   })
 }
 
-// ── AI template system ────────────────────────────────────────
-function renderAiTemplateList() {
-  var container = $("#aiLeftBottom")
-  if (!container || state.ai.quickEntry !== "templates") return
-  renderAiQuickList(container, "templates")
-}
-
-function openTemplateFillModal(template) {
+// ── AI template system ────────────────────────────────────────function openTemplateFillModal(template) {
   var modal = $("#aiTemplateModal")
   var form = $("#aiTemplateForm")
   var titleEl = $("#aiTemplateModalTitle")
@@ -7958,7 +8481,7 @@ function openTemplateSaveModal() {
     saveAiTemplates()
     window.App.components.modal.close("aiTemplateModal")
     showToast("模板已保存")
-    if (state.ai.quickEntry === "templates") renderAiWorkbench()
+    renderAiWorkbench()
   }
 
   window.App.components.modal.open("aiTemplateModal")
@@ -8051,69 +8574,28 @@ function toggleAiMobilePanel() {
 
 // ── AI workbench: all event bindings ──────────────────────────
 function bindAiWorkbench() {
-  // Session panel toggle
-  var panelToggle = $("#sessionPanelToggle")
-  if (panelToggle) {
-    panelToggle.addEventListener("click", () => {
-      state.ai.sessionCollapsed = !state.ai.sessionCollapsed
+  // Left panel: search input
+  var leftSearch = $("#aiLeftSearchInput")
+  if (leftSearch) {
+    leftSearch.addEventListener("input", () => {
+      state.ai.leftSearch = leftSearch.value
       saveAiPanelPrefs()
-      var panel = $("#sessionPanel")
-      if (panel)
-        panel.classList.toggle("collapsed", !!state.ai.sessionCollapsed)
-      var chevron = panelToggle.querySelector(".session-chevron")
-      if (chevron)
-        chevron.style.transform = state.ai.sessionCollapsed
-          ? "rotate(180deg)"
-          : ""
+      renderAiLeftBrowser()
+      if (state.ai.subMenu === "sessions")
+        renderChatSessions(state.ai.leftSearch)
     })
   }
 
-  // Session search
-  var sessionSearch = $("#sessionSearchInput")
-  if (sessionSearch) {
-    sessionSearch.addEventListener("input", () => {
-      renderChatSessions()
-    })
-  }
-
-  // Left panel: tabs
-  $$("#aiTabs button").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.ai.leftTab = btn.dataset.aiTab
-      state.ai.quickEntry = null
-      state.ai.manageOpen = false
-      renderAiWorkbench()
-    })
-  })
-
-  // Left panel: quick entries
-  $$("#aiQuickEntries button").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      var entry = btn.dataset.aiEntry
-      if (state.ai.quickEntry === entry) {
-        state.ai.quickEntry = null
-      } else {
-        state.ai.quickEntry = entry
-        state.ai.manageOpen = false
-      }
-      renderAiWorkbench()
-    })
-  })
-
-  // Left panel: manage link
-  var manageLink = $("#aiManageLink")
-  if (manageLink) {
-    manageLink.addEventListener("click", () => {
-      state.ai.manageOpen = !state.ai.manageOpen
-      state.ai.quickEntry = null
-      renderAiWorkbench()
-    })
-  }
-
-  // Left panel: star clicks & template actions & trash restore (delegation)
+  // Left panel: star clicks & template actions & trash restore & new session (delegation)
   var leftBottom = $("#aiLeftBottom")
   if (leftBottom) {
     leftBottom.addEventListener("click", (e) => {
+      // New chat session button (dynamically rendered in sessions view)
+      var newSess = e.target.closest("#newChatSession")
+      if (newSess) {
+        createChatSession()
+        return
+      }
       var starBtn = e.target.closest("[data-ai-star]")
       if (starBtn) {
         toggleAiFavorite(starBtn.dataset.aiStar)
@@ -8247,8 +8729,9 @@ function bindAiWorkbench() {
         openAiLinkModal()
       } else if (action.dataset.plusAction === "pick-kb") {
         state.ai.pickKbMode = true
-        state.ai.manageOpen = true
-        state.ai.quickEntry = null
+        state.ai.subMenu = "kb"
+        state.ai.leftSearch = ""
+        saveAiPanelPrefs()
         renderAiWorkbench()
         showToast("点击知识库卡片添加到上下文")
       } else if (action.dataset.plusAction === "save-template") {

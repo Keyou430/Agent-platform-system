@@ -1051,7 +1051,8 @@ padding: 8px 9px;
     .cockpit-calendar-body .schedule-panel { min-height: auto; }
     .cockpit-section { margin-top: 16px; }
     .cockpit-docs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-    .cockpit-doc-list { padding: 8px 0; }
+    .cockpit-docs-grid .card { display: flex; flex-direction: column; min-height: 360px; }
+    .cockpit-doc-list { padding: 8px 0; flex: 1; overflow-y: auto; }
     .cockpit-doc-item { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 0; border-bottom: 1px solid #eef1f5; background: transparent; color: var(--ink); font-size: 13px; text-align: left; cursor: pointer; width: 100%; }
     .cockpit-doc-item:last-child { border-bottom: 0; }
     .cockpit-doc-item:hover { background: #f7fbff; }
@@ -1060,20 +1061,29 @@ padding: 8px 9px;
     .cockpit-doc-fav-btn:hover { color: #f5a623; background: #fef7e8; }
     .cockpit-doc-fav-btn.active { color: #f5a623; }
     .cockpit-doc-empty { padding: 24px; text-align: center; color: var(--muted); font-size: 13px; }
-    .cockpit-shortcut-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
-    .cockpit-shortcut-item { position: relative; min-height: 58px; display: flex; align-items: center; gap: 9px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; text-align: left; }
+    .cockpit-shortcut-grid { min-height: 80px; }
+    .cockpit-shortcut-grid .grid-stack { background: transparent; }
+    .cockpit-shortcut-grid .grid-stack-item-content { overflow: visible !important; }
+    .section-header-actions { display: flex; gap: 8px; align-items: center; }
+    #cockpitEditToggle.active { color: var(--blue); font-weight: 700; }
+    .cockpit-shortcut-item { position: relative; width: 100%; height: 100%; box-sizing: border-box; min-height: 58px; display: flex; align-items: center; gap: 9px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; text-align: left; }
     .cockpit-shortcut-item:hover { border-color: var(--blue); background: var(--blue-soft); }
-    .cockpit-shortcut-item strong { display: block; font-size: 12px; color: var(--ink); }
-    .cockpit-shortcut-item small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+    .cockpit-edit-mode .cockpit-shortcut-item { border-style: dashed; }
+    .cockpit-shortcut-item strong { display: block; font-size: 12px; color: var(--ink); overflow-wrap: break-word; }
+    .cockpit-shortcut-item small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; overflow-wrap: break-word; }
     .cockpit-shortcut-item .app-icon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; font-size: 13px; font-weight: 700; flex-shrink: 0; }
-    .cockpit-entry-remove { position: absolute; top: 4px; right: 6px; width: 18px; height: 18px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; display: grid; place-items: center; }
+    .cockpit-entry-remove { position: absolute; top: 4px; right: 6px; width: 18px; height: 18px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; display: grid; place-items: center; z-index: 2; }
     .cockpit-entry-remove:hover { background: var(--red-soft); color: var(--red); }
-    .cockpit-entry-form { margin-top: 10px; margin-bottom: 10px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 8px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .cockpit-entry-form[hidden] { display: none; }
-    .cockpit-entry-form input { min-height: 30px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; font-size: 12px; }
-    .cockpit-entry-form input:first-child { min-width: 140px; }
-    .cockpit-entry-form input:nth-child(2) { min-width: 160px; }
-    .cockpit-entry-form input:nth-child(3) { min-width: 140px; }
+    .cockpit-placeholder-card { width: 100%; height: 100%; box-sizing: border-box; min-height: 58px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 12px; border: 2px dashed var(--line); border-radius: 8px; background: transparent; cursor: pointer; color: var(--muted); font-size: 13px; transition: border-color .2s, color .2s; }
+    .cockpit-placeholder-card:hover { border-color: var(--blue); color: var(--blue); }
+    .cockpit-placeholder-card .app-icon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; font-size: 16px; font-weight: 300; background: var(--blue-soft); color: var(--blue); flex-shrink: 0; }
+    .cockpit-entry-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 500; display: grid; place-items: center; }
+    .cockpit-entry-modal { background: #fff; border-radius: 12px; padding: 24px; min-width: 340px; box-shadow: 0 8px 40px rgba(0,0,0,.15); }
+    .cockpit-entry-modal h3 { margin: 0 0 16px; font-size: 16px; }
+    .cockpit-entry-modal .form-row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    .cockpit-entry-modal .form-row label { font-size: 12px; font-weight: 600; color: var(--ink); }
+    .cockpit-entry-modal .form-row input { min-height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 6px; font-size: 13px; }
+    .cockpit-entry-modal .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
     .lower-grid { display: grid; grid-template-columns: minmax(0, 1.28fr) minmax(320px, .82fr); gap: 16px; margin-top: 16px; }
     .doc-table { width: 100%; border-collapse: collapse; }
     .doc-table th, .doc-table td { padding: 12px 18px; border-bottom: 1px solid #eef1f5; text-align: left; font-size: 12px; }
@@ -2310,28 +2320,13 @@ html { min-width: 0; font-size: 13px; }
   flex: 0 0 auto; padding: 10px 12px; border-bottom: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 8px;
 }
-.ai-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--line); }
-.ai-tabs button {
-  flex: 1; padding: 7px 0 6px; border: 0; border-bottom: 2px solid transparent;
-  background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; transition: .15s;
+.ai-left-search { position: relative; }
+.ai-left-search .icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; color: var(--subtle); }
+.ai-left-search input {
+  width: 100%; height: 32px; padding: 0 8px 0 30px; border: 1px solid var(--line); border-radius: 6px;
+  font-size: 12px; background: var(--panel);
 }
-.ai-tabs button.active { color: var(--blue); border-color: var(--blue); }
-.ai-tabs button:hover { color: var(--ink); }
-
-.ai-quick-entries { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-.ai-quick-entries button {
-  padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
-  background: var(--panel); color: var(--ink); font-size: 12px; cursor: pointer; transition: .15s; text-align: center;
-}
-.ai-quick-entries button:hover { border-color: var(--blue); color: var(--blue); background: var(--blue-soft); }
-.ai-quick-entries button.active { border-color: var(--blue); color: var(--blue); background: var(--blue-soft); font-weight: 600; }
-
-.ai-manage-link {
-  display: block; width: 100%; padding: 5px 0; border: 0; border-radius: 5px;
-  background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; transition: .15s; text-align: center;
-}
-.ai-manage-link:hover { color: var(--blue); }
-.ai-manage-link.active { color: var(--blue); font-weight: 600; background: var(--blue-soft); }
+.ai-left-search input:focus { outline: 0; border-color: var(--blue); }
 
 .ai-left-bottom { flex: 1; overflow-y: auto; padding: 10px; }
 
@@ -2343,37 +2338,6 @@ html { min-width: 0; font-size: 13px; }
 
 /* Right panel */
 .ai-right { flex: 1; display: flex; min-width: 0; }
-
-/* Session panel (collapsible, 200px) */
-.session-panel {
-  width: 200px; flex: 0 0 200px; display: flex; flex-direction: column;
-  border-right: 1px solid var(--line); background: #fafbfd; overflow: hidden; transition: flex-basis .2s, width .2s;
-}
-.session-panel.collapsed { flex-basis: 32px; width: 32px; min-width: 32px; }
-.session-panel.collapsed .session-panel-head { padding: 4px; justify-content: center; }
-.session-panel.collapsed .session-panel-head .btn:not(.icon-only),
-.session-panel.collapsed .session-context-count,
-.session-panel.collapsed .session-search,
-.session-panel.collapsed .chat-sessions-list { display: none; }
-.session-panel-head {
-  display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line);
-}
-.session-panel-head .btn { min-height: 28px; padding: 0 10px; font-size: 11px; }
-.session-panel-head .spacer { flex: 1; }
-.session-panel-head .icon-only { width: 28px; height: 28px; padding: 0; }
-.session-panel.collapsed .session-chevron { transform: rotate(180deg); }
-.session-context-count {
-  font-size: 10px; color: var(--muted); white-space: nowrap; background: var(--blue-soft);
-  padding: 2px 6px; border-radius: 4px;
-}
-
-.session-search { position: relative; padding: 6px 8px; }
-.session-search .icon { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; color: var(--subtle); }
-.session-search input {
-  width: 100%; height: 30px; padding: 0 8px 0 28px; border: 1px solid var(--line); border-radius: 6px;
-  font-size: 11px; background: var(--panel);
-}
-.session-search input:focus { outline: 0; border-color: var(--blue); }
 
 /* Chat column */
 .ai-chat { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #fff; position: relative; }
@@ -2581,8 +2545,6 @@ html { min-width: 0; font-size: 13px; }
   }
   .ai-mobile-overlay[hidden] { display: none; }
   .ai-mobile-toggle { display: flex; position: absolute; top: 8px; left: 8px; z-index: 5; width: 32px; height: 32px; }
-  .session-panel { width: 180px; flex: 0 0 180px; }
-  .session-panel.collapsed { flex-basis: 32px; width: 32px; min-width: 32px; }
   .context-chip { max-width: 120px; font-size: 10px; }
   .mode-select { font-size: 10px; height: 28px; }
 }

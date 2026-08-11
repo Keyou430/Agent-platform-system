@@ -81,10 +81,9 @@
               <button class="nav-expand" aria-label="收起子菜单"><svg class="icon nav-chevron"><use href="#i-chevron-down"/></svg></button>
             </div>
             <div class="nav-submenu">
-              <button class="side-link active" data-scroll-target="cockpitKpiGrid"><span>经营指标</span></button>
+              <button class="side-link active" data-scroll-target="cockpitKpiGrid"><span>数据看板</span></button>
               <button class="side-link" data-scroll-target="cockpit-tasks" data-badge="tasks"><span>待办事务</span></button>
               <button class="side-link" data-scroll-target="cockpit-decisions"><span>智能决策</span></button>
-              <button class="side-link" data-scroll-target="cockpit-calendar"><span>日历摘要</span></button>
               <button class="side-link" data-scroll-target="cockpit-docs"><span>重要文档</span></button>
               <button class="side-link" data-scroll-target="cockpit-shortcuts"><span>常用功能</span></button>
             </div>
@@ -95,8 +94,12 @@
               <button class="nav-expand" aria-label="展开子菜单"><svg class="icon nav-chevron"><use href="#i-chevron-down"/></svg></button>
             </div>
             <div class="nav-submenu">
-              <button class="side-link" data-kb-sub-link="qa"><span>AI 分析台</span></button>
-              <button class="side-link" data-kb-sub-link="library"><span>知识库设置</span></button>
+              <button class="side-link active" data-kb-sub-link="all"><span>全部资料</span></button>
+              <button class="side-link" data-kb-sub-link="kb"><span>知识库</span></button>
+              <button class="side-link" data-kb-sub-link="methods"><span>经验方法</span></button>
+              <button class="side-link" data-kb-sub-link="skills"><span>技能库</span></button>
+              <button class="side-link" data-kb-sub-link="trash"><span>回收站</span></button>
+              <button class="side-link" data-kb-sub-link="sessions"><span>会话管理</span></button>
             </div>
           </div>
           <div class="nav-item" data-nav="org-structure">
@@ -151,7 +154,7 @@
           <!-- Layer 1: 仪表盘总卡片 -->
           <article class="card" id="cockpitKpiGrid">
             <div class="card-header">
-              <div class="card-title">仪表盘</div>
+              <div class="card-title">数据看板</div>
               <div class="heading-actions" style="position:relative">
                 <button class="btn" id="cockpitAddComponent"><svg class="icon"><use href="#i-plus"/></svg>添加组件</button>
                 <button class="btn" id="cockpitSaveLayout"><svg class="icon"><use href="#i-check"/></svg>保存布局</button>
@@ -240,14 +243,7 @@
 
           <!-- Layer 4: 常用功能 -->
           <div class="cockpit-section" id="cockpit-shortcuts">
-            <div class="section-header"><h2 class="section-title">常用功能</h2><button class="card-link" id="cockpitAddEntry"><svg class="icon"><use href="#i-plus"/></svg>添加入口</button></div>
-            <div class="cockpit-entry-form" id="cockpitEntryForm" hidden>
-              <input id="cockpitEntryTitle" placeholder="入口名称" />
-              <input id="cockpitEntryUrl" placeholder="链接地址 (可选)" />
-              <input id="cockpitEntryDesc" placeholder="简短描述 (可选)" />
-              <button class="btn primary" id="cockpitEntrySubmit">保存</button>
-              <button class="btn" id="cockpitEntryCancel">取消</button>
-            </div>
+            <div class="section-header"><h2 class="section-title">常用功能</h2><div class="section-header-actions"><button class="card-link" id="cockpitEditToggle">编辑</button><button class="card-link" id="cockpitResetEntries" style="display:none">恢复默认</button></div></div>
             <div class="cockpit-shortcut-grid" id="cockpitShortcutGrid"></div>
           </div>
         </section>
@@ -311,35 +307,16 @@
             <!-- Left panel: Knowledge source selection -->
             <aside class="ai-left" id="aiLeft">
               <div class="ai-left-top">
-                <div class="ai-tabs" id="aiTabs">
-                  <button class="active" data-ai-tab="all">全部资料</button>
-                  <button data-ai-tab="link">链接</button>
-                  <button data-ai-tab="file">文件</button>
+                <div class="ai-left-search">
+                  <svg class="icon"><use href="#i-search"/></svg>
+                  <input id="aiLeftSearchInput" placeholder="搜索当前资料" />
                 </div>
-                <div class="ai-quick-entries" id="aiQuickEntries">
-                  <button data-ai-entry="favorites">常用</button>
-                  <button data-ai-entry="memory">记忆库</button>
-                  <button data-ai-entry="templates">经验与方法</button>
-                  <button data-ai-entry="trash">回收站</button>
-                </div>
-                <button class="ai-manage-link" id="aiManageLink">管理</button>
               </div>
               <div class="ai-left-bottom" id="aiLeftBottom"></div>
               <div class="ai-resizer" id="aiResizer" role="separator" aria-orientation="vertical"></div>
             </aside>
             <!-- Right panel: AI chat area -->
             <div class="ai-right" id="aiRight">
-              <!-- Session panel (collapsible) -->
-              <aside class="session-panel" id="sessionPanel">
-                <div class="session-panel-head">
-                  <button class="btn" id="newChatSession"><svg class="icon" style="width:14px;height:14px"><use href="#i-plus"/></svg>新建</button>
-                  <span class="session-context-count" id="sessionContextCount">0 上下文</span>
-                  <span class="spacer"></span>
-                  <button class="btn icon-only" id="sessionPanelToggle" title="折叠会话面板"><svg class="icon session-chevron"><use href="#i-chevron-left"/></svg></button>
-                </div>
-                <div class="session-search"><svg class="icon"><use href="#i-search"/></svg><input id="sessionSearchInput" placeholder="搜索会话" /></div>
-                <div class="chat-sessions-list" id="chatSessionsList"></div>
-              </aside>
               <!-- Chat column -->
               <div class="ai-chat" id="aiChat">
                 <button class="btn icon-only ai-mobile-toggle" id="aiMobileToggle" title="打开知识库"><svg class="icon"><use href="#i-book"/></svg></button>
