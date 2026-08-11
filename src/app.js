@@ -5078,7 +5078,11 @@ async function renderSubsystemView() {
 }
 
 function renderSubsystemSidebar(system, menuItems) {
-  $("#sidebarTitle").textContent = system.name || "子系统"
+  var title = $("#sidebarTitle")
+  if (title) {
+    title.hidden = false
+    title.textContent = system.name || "子系统"
+  }
   var html = ""
   if (menuItems && menuItems.length > 0) {
     for (var s = 0; s < menuItems.length; s++) {
@@ -8362,7 +8366,9 @@ function bindAiChatScroll() {
   })
 }
 
-// ── AI template system ────────────────────────────────────────function openTemplateFillModal(template) {
+// ── AI template system ────────────────────────────────────────
+
+function openTemplateFillModal(template) {
   var modal = $("#aiTemplateModal")
   var form = $("#aiTemplateForm")
   var titleEl = $("#aiTemplateModalTitle")
